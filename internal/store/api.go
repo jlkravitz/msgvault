@@ -271,7 +271,7 @@ func (s *Store) ListMessagesContext(ctx context.Context, offset, limit int, sour
 		WHERE %s
 		ORDER BY COALESCE(m.sent_at, m.received_at, m.internal_date) DESC NULLS LAST, m.id DESC
 		LIMIT ? OFFSET ?
-	`, participantSummarySenderSQL, LiveMessagesWhere("m", true)+scope)
+	`, s.messageParticipantSQL(participantSummarySenderSQL), LiveMessagesWhere("m", true)+scope)
 
 	var (
 		total    int64
@@ -370,7 +370,7 @@ func (s *Store) GetMessageContext(ctx context.Context, id int64) (*APIMessage, e
 		`+participantSenderJoinsSQL+`
 		LEFT JOIN conversations c ON c.id = m.conversation_id
 		WHERE m.id = ?%s
-	`, participantSummarySenderSQL, scope)
+	`, s.messageParticipantSQL(participantSummarySenderSQL), scope)
 
 	var m APIMessage
 	var sender messageSender
@@ -574,7 +574,7 @@ func (s *Store) messageSummariesByIDs(ctx context.Context, ids []int64, visibili
 		LEFT JOIN participants p ON p.id = COALESCE(m.sender_id, mr.participant_id)
 		LEFT JOIN conversations c ON c.id = m.conversation_id
 		WHERE m.id IN (%s) AND %s%s
-	`, participantSummarySenderSQL, strings.Join(placeholders, ","), visibility, scope)
+	`, s.messageParticipantSQL(participantSummarySenderSQL), strings.Join(placeholders, ","), visibility, scope)
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("get message summaries: %w", err)
@@ -1226,7 +1226,7 @@ func (s *Store) preferOperatorLookups(ctx context.Context, plan *messageSearchSQ
 	}
 }
 
-func messageSearchPageSQL(plan messageSearchSQL, offset, limit int) (string, []any) {
+func (s *Store) messageSearchPageSQL(plan messageSearchSQL, offset, limit int) (string, []any) {
 	rankColumn := ""
 	innerOrder := plan.orderBy
 	outerOrder := messageSearchDateOrder
@@ -1266,7 +1266,7 @@ func messageSearchPageSQL(plan messageSearchSQL, offset, limit int) (string, []a
 		LEFT JOIN participants p ON p.id = COALESCE(m.sender_id, mr.participant_id)
 		LEFT JOIN conversations c ON c.id = m.conversation_id
 		ORDER BY %s
-	`, participantSummarySenderSQL, rankColumn, plan.indexHint, plan.join, plan.where, innerOrder, outerOrder)
+	`, s.messageParticipantSQL(participantSummarySenderSQL), rankColumn, plan.indexHint, plan.join, plan.where, innerOrder, outerOrder)
 
 	// Bind rank in the SELECT list before WHERE; ORDER BY reuses its alias.
 	args := make([]any, 0, len(plan.args)+len(plan.orderArgs)+2)
@@ -1323,7 +1323,7 @@ func (s *Store) searchMessagesQueryWithThreshold(ctx context.Context, q *search.
 						return nil
 					},
 					func(context.Context) error {
-						searchSQL, resultArgs := messageSearchPageSQL(plan, offset, limit)
+						searchSQL, resultArgs := s.messageSearchPageSQL(plan, offset, limit)
 						rows, err := s.db.QueryContext(rankedCtx, searchSQL, resultArgs...)
 						if err != nil {
 							rankedQueryErr = err
@@ -1345,7 +1345,7 @@ func (s *Store) searchMessagesQueryWithThreshold(ctx context.Context, q *search.
 					return rankedScanErr
 				}
 			}
-			searchSQL, resultArgs := messageSearchPageSQL(pagePlan, offset, limit)
+			searchSQL, resultArgs := s.messageSearchPageSQL(pagePlan, offset, limit)
 			rows, err := s.db.QueryContext(ctx, searchSQL, resultArgs...)
 			if err != nil {
 				queryErr = err
@@ -1457,7 +1457,7 @@ func (s *Store) searchMessagesLike(query string, offset, limit int) ([]APIMessag
 		AND (LOWER(m.subject) LIKE ? ESCAPE '\' OR LOWER(m.snippet) LIKE ? ESCAPE '\')
 		ORDER BY COALESCE(m.sent_at, m.received_at, m.internal_date) DESC, m.id DESC
 		LIMIT ? OFFSET ?
-	`, participantSummarySenderSQL, LiveMessagesWhere("m", true)+" AND "+FullMessageWhere("m"))
+	`, s.messageParticipantSQL(participantSummarySenderSQL), LiveMessagesWhere("m", true)+" AND "+FullMessageWhere("m"))
 
 	rows, err := s.db.Query(searchQuery, likePattern, likePattern, limit, offset)
 	if err != nil {
@@ -1638,7 +1638,7 @@ func (s *Store) fetchRecipientsInto(
 		FROM message_recipients mr
 		JOIN participants p ON p.id = mr.participant_id
 		WHERE mr.message_id IN (%s) AND mr.recipient_type IN ('to', 'cc', 'bcc')
-	`, participantDisplaySQL, strings.Join(placeholders, ","))
+	`, s.messageParticipantSQL(participantDisplaySQL), strings.Join(placeholders, ","))
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {

@@ -370,6 +370,25 @@ chat_participants(participant_id) AS MATERIALIZED (
 	WHERE policy_identifier.identifier_type IN (` + chatProvenanceIdentifierTypes + `)
 )`
 
+// sqliteSharedChatProvenanceWhere matches the same participants as
+// participantChatProvenanceWhere. SQLite builds the uncorrelated set
+// instead of reading a participant's whole non-chat history again for every
+// row. Chat identifiers come first and skip
+// the set for most chat participants.
+func sqliteSharedChatProvenanceWhere(id string) string {
+	return `(EXISTS(SELECT 1 FROM participant_identifiers policy_identifier WHERE policy_identifier.participant_id=` + id + ` AND policy_identifier.identifier_type IN (` + chatProvenanceIdentifierTypes + `)) OR COALESCE(` + id + ` IN (` +
+		sqliteChatProvenanceParticipantsCTE + ` SELECT participant_id FROM chat_participants), FALSE))`
+}
+
+// messageParticipantSQL adapts a participant expression over `p` for queries
+// that return many messages. PostgreSQL keeps the per-participant check.
+func (s *Store) messageParticipantSQL(expression string) string {
+	if s.IsPostgreSQL() {
+		return expression
+	}
+	return strings.ReplaceAll(expression, participantChatProvenanceWhere("p.id"), sqliteSharedChatProvenanceWhere("p.id"))
+}
+
 // FullParticipantValueWhere returns the SQL predicate for using one exact
 // participant email or phone value. Chat-derived values need support in a
 // Full room or independent curated evidence; an eligible room membership alone
