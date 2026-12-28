@@ -33,3 +33,19 @@ func BenchmarkConversationWindow(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkConversationWindowFrequentParticipant opens a conversation whose
+// participants have a long non-chat history in an archive with a chat source.
+func BenchmarkConversationWindowFrequentParticipant(b *testing.B) {
+	const messages = 20000
+	s, err := OpenForTest(b.Context(), filepath.Join(b.TempDir(), "window.db"))
+	require.NoError(b, err)
+	b.Cleanup(func() { require.NoError(b, s.Close()) })
+	require.NoError(b, s.InitSchema())
+	seedFrequentParticipant(b, s, messages)
+	for b.Loop() {
+		window, err := s.GetConversationWindowContext(b.Context(), 1, messages, 50, 0, nil, nil)
+		require.NoError(b, err)
+		require.Len(b, window.Messages, 51)
+	}
+}

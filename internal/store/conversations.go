@@ -296,7 +296,7 @@ func (s *Store) GetConversationWindowContext(
 		LEFT JOIN conversations c ON c.id = m.conversation_id
 		LEFT JOIN message_bodies mb ON mb.message_id = m.id
 		ORDER BY COALESCE(m.sent_at, m.received_at, m.internal_date) ASC, m.id ASC
-	`, beforeSQL, afterSQL, participantSummarySenderSQL)
+	`, beforeSQL, afterSQL, s.messageParticipantSQL(participantSummarySenderSQL))
 
 	args := beforeArgs
 	args = append(args, anchorID)
